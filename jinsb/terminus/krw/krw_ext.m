@@ -8,6 +8,9 @@
 #import <mach/mach.h>
 #import <mach/mach_time.h>
 
+// iOS 27 SDK headers may drift; the kernel/ANE carrier uses 104 words (0x1a0 bytes).
+#define KRW_HOST_VM_INFO64_COUNT 0x68
+
 @interface KRWContext (ExtBulk)
 - (NSURL *)kernelcacheCacheURLForMachine:(NSString *)machine build:(NSString *)build;
 - (BOOL)downloadKernelcacheToURL:(NSURL *)url machine:(NSString *)machine build:(NSString *)build;
@@ -56,7 +59,7 @@ void KRWExtCalibrateStores(KRWContext *context, int flavor, unsigned count,
             containsObject:@"--no-store-calibration"]) return;
     const size_t window = (size_t)count * sizeof(uint32_t);
     if ((dataAddress & 7) != 0 || window < 24 || frozen.length != window ||
-        count > HOST_VM_INFO64_COUNT) return;
+        count > KRW_HOST_VM_INFO64_COUNT) return;
     const unsigned trials = 3;
     uint64_t worstMicroseconds = 0;
     unsigned worstPolls = 0, completed = 0;
@@ -74,7 +77,7 @@ void KRWExtCalibrateStores(KRWContext *context, int flavor, unsigned count,
         const uint64_t start = mach_absolute_time();
         unsigned polls = 0;
         BOOL visible = NO;
-        uint32_t words[HOST_VM_INFO64_COUNT];
+        uint32_t words[KRW_HOST_VM_INFO64_COUNT];
         while (!visible) {
             mach_msg_type_number_t got = count;
             ++polls;
