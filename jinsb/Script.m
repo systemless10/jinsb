@@ -362,7 +362,8 @@ static NSString *const kPrelude = @""
 "function onSwitch(fn) { __onSwitch(fn); }"
 "function whenGone(obj, sel, arg) { __gone(obj, String(sel), arg || 0); }"
 "function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? String(x) : JSON.stringify(x))).join(' ')); }"
-"function importVideo(name) { return __importVideo(String(name)); }";
+"function importVideo(name) { return __importVideo(String(name)); }"
+"function fileURL(path) { return __fileURL(String(path)); }";
 
 static void run_guarded(ScriptTweak *tw, NSString *what, void (^block)(void)) {
     @autoreleasepool { @try { block(); } @catch (id e) { rl_log(@"[JS %@] %@: %@", tw.identifier, what, e); }
@@ -432,6 +433,18 @@ static ScriptTweak *make_tweak(NSString *identifier) {
         for (id v in rl_find_views(name.UTF8String)) a[i++] = obj_to_js(v, cc); return a; };
     c[@"__pref"] = ^JSValue *(NSString *key) { return obj_to_js(prefs_get(identifier, key), [JSContext currentContext]); };
     c[@"__importVideo"] = ^NSString *(NSString *name) { return script_import_video(name); };
+    c[@"__fileURL"] = ^JSValue *(NSString *path) {
+        JSContext *cc = [JSContext currentContext];
+        if (!g_rl_ready || !path.length) return [JSValue valueWithNullInContext:cc];
+        uint64_t urlClass = rl_class("NSURL"); if (!urlClass) return [JSValue valueWithNullInContext:cc];
+        NSMutableArray *owned = [NSMutableArray array];
+        uint64_t p = rl_export(path, owned);
+        uint64_t url = rl_m_retained(urlClass, "fileURLWithPath:", 1, p);
+        rl_release_owned(owned);
+        if (!url) return [JSValue valueWithNullInContext:cc];
+        id proxy = rl_import(url, 0, 1);
+        return obj_to_js(proxy, cc);
+    };
     c[@"__onPrefs"] = ^(JSValue *fn) { ScriptTweak *t = weak; if (!t || !fn.isObject) return; [t.keep addObject:fn];
         rl_pref_changed(identifier.UTF8String, ^{ dispatch_async(rl_tweak_queue(), ^{ ScriptTweak *t2 = weak; if (t2.active && g_rl_ready) run_guarded(t2, @"onPrefs", ^{ [fn callWithArguments:@[]]; }); }); }); };
     c[@"__onSwitch"] = ^(JSValue *fn) { ScriptTweak *t = weak; if (t && fn.isObject) [t.switches addObject:fn]; };

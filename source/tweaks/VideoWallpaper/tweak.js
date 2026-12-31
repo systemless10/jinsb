@@ -73,8 +73,8 @@ function setup() {
   const view = homeView();
   if (!view) { log("Home Screen view was not found"); return; }
   try {
-    const NSURL = cls("NSURL");
-    const url = NSURL.fileURLWithPath_(path);
+    const url = fileURL(path);
+    if (!url) { log("could not create file URL: " + path); return; }
     item = cls("AVPlayerItem").playerItemWithURL_(url);
     player = cls("AVQueuePlayer").alloc().init();
     player.setMuted_(true);
