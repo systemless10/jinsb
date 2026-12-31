@@ -16,6 +16,10 @@ function avReady() {
   const bundle = cls("NSBundle").bundleWithPath_("/System/Library/Frameworks/AVFoundation.framework");
   if (!bundle) return false;
   try { bundle.load(); } catch (e) { log("AVFoundation load failed: " + e); return false; }
+  try {
+    const audioBundle = cls("NSBundle").bundleWithPath_("/System/Library/Frameworks/AVFAudio.framework");
+    if (audioBundle) audioBundle.load();
+  } catch (e) {}
   return !!cls("AVQueuePlayer");
 }
 
@@ -67,6 +71,7 @@ function setup() {
   stopVideo();
   currentFile = file; loadedPath = null;
   if (!avReady()) { log("AVFoundation is not available in SpringBoard"); return; }
+  try { mixAudio(); } catch (e) {}
   const path = importVideo(file);
   if (!path) { log("could not import video: " + file + " (put it in On My iPhone > jinsb)"); return; }
   loadedPath = path;
@@ -81,6 +86,7 @@ function setup() {
     player.setPreventsDisplaySleepDuringVideoPlayback_(false);
     player.setAudiovisualBackgroundPlaybackPolicy_(2);
     try { player.setAutomaticallyWaitsToMinimizeStalling_(false); } catch (e) {}
+    try { player.setAllowsExternalPlayback_(false); } catch (e) {}
     looper = cls("AVPlayerLooper").playerLooperWithPlayer_templateItem_(player, item);
     layer = cls("AVPlayerLayer").alloc().init();
     layer.setName_(LAYER_NAME);

@@ -339,6 +339,21 @@ static NSString *script_import_video(NSString *name) {
     }
 }
 
+// Keep SpringBoard's playback session non-interrupting (mix with other apps) so a muted
+// video wallpaper never pauses the user's music/YouTube when it loops or starts items.
+static void script_mix_audio(void) {
+    if (!g_rl_ready) return;
+    uint64_t cls = rl_class("AVAudioSession");
+    if (!cls) return;
+    uint64_t session = rl_m_retained(cls, "sharedInstance", 0);
+    if (!session) return;
+    NSMutableArray *owned = [NSMutableArray array];
+    uint64_t category = rl_export(@"AVAudioSessionCategoryAmbient", owned);
+    rl_m(session, "setCategory:error:", 2, category, 0ull);
+    rl_release_owned(owned);
+    rl_release_later(session);
+}
+
 // ---------------- a tweak's context ----------------
 static NSString *const kPrelude = @""
 "function __wrap(h) {"
@@ -363,7 +378,8 @@ static NSString *const kPrelude = @""
 "function whenGone(obj, sel, arg) { __gone(obj, String(sel), arg || 0); }"
 "function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? String(x) : JSON.stringify(x))).join(' ')); }"
 "function importVideo(name) { return __importVideo(String(name)); }"
-"function fileURL(path) { return __fileURL(String(path)); }";
+"function fileURL(path) { return __fileURL(String(path)); }"
+"function mixAudio() { __mixAudio(); }";
 
 static void run_guarded(ScriptTweak *tw, NSString *what, void (^block)(void)) {
     @autoreleasepool { @try { block(); } @catch (id e) { rl_log(@"[JS %@] %@: %@", tw.identifier, what, e); }
@@ -433,6 +449,7 @@ static ScriptTweak *make_tweak(NSString *identifier) {
         for (id v in rl_find_views(name.UTF8String)) a[i++] = obj_to_js(v, cc); return a; };
     c[@"__pref"] = ^JSValue *(NSString *key) { return obj_to_js(prefs_get(identifier, key), [JSContext currentContext]); };
     c[@"__importVideo"] = ^NSString *(NSString *name) { return script_import_video(name); };
+    c[@"__mixAudio"] = ^{ script_mix_audio(); };
     c[@"__fileURL"] = ^JSValue *(NSString *path) {
         JSContext *cc = [JSContext currentContext];
         if (!g_rl_ready || !path.length) return [JSValue valueWithNullInContext:cc];
