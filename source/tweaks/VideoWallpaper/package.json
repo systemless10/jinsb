@@ -1,0 +1,13 @@
+{
+  "id": "com.systemless10.videowallpaper",
+  "name": "Video Wallpaper",
+  "version": "1.0",
+  "author": "systemless10",
+  "section": "Home Screen",
+  "description": "Plays a looping video behind the Home Screen icons (Home Screen only). Put an .mp4 or .mov file in On My iPhone > jinsb and enter its file name.",
+  "prefs": [
+    { "key": "file", "title": "Video file in jinsb folder", "kind": "text", "default": "wallpaper.mp4" },
+    { "key": "paused", "title": "Pause video", "kind": "switch", "default": false },
+    { "key": "note", "title": "Put your video in the Files app under On My iPhone > jinsb, then enter its name here (for example wallpaper.mp4). It is copied to SpringBoard's cache and looped with AVPlayerLooper on the Home Screen only.", "kind": "note" }
+  ]
+}

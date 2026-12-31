@@ -293,6 +293,52 @@ static void js_hook(void *vctx, const char *types, int token, uint8_t *frame, ui
     else if (L->ret.kind == RL_INDIRECT && RL_X(frame, 8)) memcpy((void *)RL_X(frame, 8), value, L->ret.size);
 }
 
+// ---------------- video wallpaper helper ----------------
+// Copies a video from this app's Documents (Files app: On My iPhone > jinsb) into a
+// SpringBoard-readable cache path, in chunks small enough for the bridge.
+static NSString *script_import_video(NSString *name) {
+    if (!name.length || !g_rl_ready) return nil;
+    NSString *clean = name.lastPathComponent;
+    NSString *ext = clean.pathExtension.lowercaseString;
+    if (![ext isEqualToString:@"mp4"] && ![ext isEqualToString:@"mov"]) return nil;
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSData *data = [NSData dataWithContentsOfFile:[docs stringByAppendingPathComponent:clean]];
+    if (!data.length) return nil;
+    NSString *dir = @"/var/mobile/Library/Caches/Drift";
+    NSString *dest = [dir stringByAppendingPathComponent:[@"wallpaper." stringByAppendingString:ext]];
+    uint64_t fmClass = rl_class("NSFileManager");
+    if (!fmClass) return nil;
+    uint64_t fm = rl_m_retained(fmClass, "defaultManager", 0);
+    if (!fm) return nil;
+    @try {
+        NSMutableArray *owned = [NSMutableArray array];
+        uint64_t dirR = rl_export(dir, owned), destR = rl_export(dest, owned);
+        rl_m(fm, "createDirectoryAtPath:withIntermediateDirectories:attributes:error:", 4, dirR, 1ull, 0ull, 0ull);
+        uint64_t emptyR = rl_export([NSData data], owned);
+        rl_m(fm, "createFileAtPath:contents:attributes:", 3, destR, emptyR, 0ull);
+        uint64_t handle = rl_m_retained(rl_class("NSFileHandle"), "fileHandleForWritingAtPath:", 1, destR);
+        rl_release_owned(owned);
+        if (!handle) { rl_release_later(fm); return nil; }
+        const NSUInteger chunkSize = 128 * 1024;
+        for (NSUInteger off = 0; off < data.length; off += chunkSize) {
+            NSData *chunk = [data subdataWithRange:NSMakeRange(off, MIN(chunkSize, data.length - off))];
+            NSMutableArray *cowned = [NSMutableArray array];
+            uint64_t cr = rl_export(chunk, cowned);
+            rl_m(handle, "writeData:", 1, cr);
+            rl_release_owned(cowned);
+        }
+        rl_m(handle, "closeFile", 0);
+        rl_release_later(handle);
+        rl_release_later(fm);
+        rl_log(@"[VIDEO] copied %@ (%lu bytes) to SpringBoard path %@", clean, (unsigned long)data.length, dest);
+        return dest;
+    } @catch (id e) {
+        rl_log(@"[VIDEO] copy failed: %@", e);
+        rl_release_later(fm);
+        return nil;
+    }
+}
+
 // ---------------- a tweak's context ----------------
 static NSString *const kPrelude = @""
 "function __wrap(h) {"
@@ -315,7 +361,8 @@ static NSString *const kPrelude = @""
 "function onPrefs(fn) { __onPrefs(fn); }"
 "function onSwitch(fn) { __onSwitch(fn); }"
 "function whenGone(obj, sel, arg) { __gone(obj, String(sel), arg || 0); }"
-"function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? String(x) : JSON.stringify(x))).join(' ')); }";
+"function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? String(x) : JSON.stringify(x))).join(' ')); }"
+"function importVideo(name) { return __importVideo(String(name)); }";
 
 static void run_guarded(ScriptTweak *tw, NSString *what, void (^block)(void)) {
     @autoreleasepool { @try { block(); } @catch (id e) { rl_log(@"[JS %@] %@: %@", tw.identifier, what, e); }
@@ -384,6 +431,7 @@ static ScriptTweak *make_tweak(NSString *identifier) {
     c[@"__views"] = ^JSValue *(NSString *name) { JSContext *cc = [JSContext currentContext]; JSValue *a = [JSValue valueWithNewArrayInContext:cc]; NSUInteger i = 0;
         for (id v in rl_find_views(name.UTF8String)) a[i++] = obj_to_js(v, cc); return a; };
     c[@"__pref"] = ^JSValue *(NSString *key) { return obj_to_js(prefs_get(identifier, key), [JSContext currentContext]); };
+    c[@"__importVideo"] = ^NSString *(NSString *name) { return script_import_video(name); };
     c[@"__onPrefs"] = ^(JSValue *fn) { ScriptTweak *t = weak; if (!t || !fn.isObject) return; [t.keep addObject:fn];
         rl_pref_changed(identifier.UTF8String, ^{ dispatch_async(rl_tweak_queue(), ^{ ScriptTweak *t2 = weak; if (t2.active && g_rl_ready) run_guarded(t2, @"onPrefs", ^{ [fn callWithArguments:@[]]; }); }); }); };
     c[@"__onSwitch"] = ^(JSValue *fn) { ScriptTweak *t = weak; if (t && fn.isObject) [t.switches addObject:fn]; };
