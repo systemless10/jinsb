@@ -7,7 +7,7 @@ const TWEAK = "VideoWallpaper";
 const LAYER_NAME = "DriftVideoWallpaper";
 const REMOTE_DIR = "/var/mobile/Library/Caches/Drift/";
 let layer = null, player = null, looper = null, item = null;
-let hostView = null, hostLayer = null, boundPlayer = null;
+let hostView = null, hostLayer = null, boundPlayer = null, lastW = 0, lastH = 0;
 let currentFile = null, loadedPath = null;
 let enabled = true;
 
@@ -33,7 +33,7 @@ function homeView() {
 
 function removeLayerOnly() {
   if (layer) { try { layer.removeFromSuperlayer(); } catch (e) {} }
-  layer = null; hostLayer = null; hostView = null;
+  layer = null; hostLayer = null; hostView = null; lastW = 0; lastH = 0;
 }
 
 function stopVideo() {
@@ -87,7 +87,7 @@ function setup() {
     layer.setPlayer_(player);
     layer.setVideoGravity_("AVLayerVideoGravityResizeAspectFill");
     const bounds = view.bounds();
-    layer.setFrame_(bounds);
+    layer.setFrame_(bounds); lastW = Number(bounds[2] || 0); lastH = Number(bounds[3] || 0);
     const l = view.layer();
     l.call("insertSublayer:atIndex:", layer, 0);
     hostView = view; hostLayer = l;
@@ -104,22 +104,25 @@ function setup() {
 function keepAlive() {
   if (!enabled) return;
   if (layer && hostView) {
-    let detached = false;
-    try { detached = !hostView.window(); } catch (e) {}
-    if (detached) {
-      // SpringBoard replaced the Home Screen view: move the existing layer there
-      // without recreating the player.
+    // Compare the actual remote view pointers; JS proxy identity is not stable.
+    let changed = false;
+    try {
       const view = homeView();
-      if (view) {
-        try {
-          layer.removeFromSuperlayer();
-          const l = view.layer();
-          l.call("insertSublayer:atIndex:", layer, 0);
-          hostLayer = l; hostView = view;
-        } catch (e) {}
+      changed = !!view && !view.call("isEqual:", hostView);
+      if (changed) {
+        layer.removeFromSuperlayer();
+        const l = view.layer();
+        l.call("insertSublayer:atIndex:", layer, 0);
+        hostLayer = l; hostView = view; lastW = 0; lastH = 0;
       }
-    }
-    try { layer.setFrame_(hostView.bounds()); } catch (e) {}
+    } catch (e) {}
+    try {
+      const b = hostView.bounds();
+      const w = Number(b[2] || 0), h = Number(b[3] || 0);
+      if (w > 0 && h > 0 && (Math.abs(w - lastW) > 0.5 || Math.abs(h - lastH) > 0.5)) {
+        layer.setFrame_(b); lastW = w; lastH = h;
+      }
+    } catch (e) {}
     if (player && !pref("paused")) {
       try { if (player.timeControlStatus() === 0) player.play(); } catch (e) {}
     }
