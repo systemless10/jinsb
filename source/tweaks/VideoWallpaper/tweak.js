@@ -80,6 +80,7 @@ function setup() {
     player.setMuted_(true);
     player.setPreventsDisplaySleepDuringVideoPlayback_(false);
     player.setAudiovisualBackgroundPlaybackPolicy_(2);
+    try { player.setAutomaticallyWaitsToMinimizeStalling_(false); } catch (e) {}
     looper = cls("AVPlayerLooper").playerLooperWithPlayer_templateItem_(player, item);
     layer = cls("AVPlayerLayer").alloc().init();
     layer.setName_(LAYER_NAME);
@@ -102,18 +103,23 @@ function setup() {
 
 function keepAlive() {
   if (!enabled) return;
-  const view = homeView();
-  if (layer && view && hostView) {
-    // If SpringBoard rebuilt the home screen view, move the layer there.
-    if (view !== hostView) {
-      try {
-        layer.removeFromSuperlayer();
-        const l = view.layer();
-        l.call("insertSublayer:atIndex:", layer, 0);
-        hostLayer = l; hostView = view;
-      } catch (e) {}
+  if (layer && hostView) {
+    let detached = false;
+    try { detached = !hostView.window(); } catch (e) {}
+    if (detached) {
+      // SpringBoard replaced the Home Screen view: move the existing layer there
+      // without recreating the player.
+      const view = homeView();
+      if (view) {
+        try {
+          layer.removeFromSuperlayer();
+          const l = view.layer();
+          l.call("insertSublayer:atIndex:", layer, 0);
+          hostLayer = l; hostView = view;
+        } catch (e) {}
+      }
     }
-    try { if (hostView) layer.setFrame_(hostView.bounds()); } catch (e) {}
+    try { layer.setFrame_(hostView.bounds()); } catch (e) {}
     if (player && !pref("paused")) {
       try { if (player.timeControlStatus() === 0) player.play(); } catch (e) {}
     }
