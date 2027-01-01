@@ -1,14 +1,8 @@
-// VideoWallpaper - simple Home Screen-only looping video wallpaper for jinsb.
-// The video is copied from jinsb's Documents folder to a SpringBoard-readable
-// cache path by importVideo(), then AVQueuePlayer + AVPlayerLooper + AVPlayerLayer
-// are created inside SpringBoard. No app/Lock Screen video, no UI, no extra hooks.
+// Drift - Home Screen and Lock Screen video wallpapers for jinsb.
+// One AVQueuePlayer + AVPlayerLooper + AVPlayerLayer per slot, inserted once.
+// Settings: on/off, video file, volume and pause-when-not-viewing for each slot.
 
-const TWEAK = "VideoWallpaper";
-const LAYER_NAME = "DriftVideoWallpaper";
-const REMOTE_DIR = "/var/mobile/Library/Caches/Drift/";
-let layer = null, player = null, looper = null, item = null;
-let hostView = null, hostLayer = null, boundPlayer = null;
-let currentFile = null, loadedPath = null;
+const TWEAK = "Drift";
 let enabled = true;
 
 function avReady() {
@@ -19,92 +13,140 @@ function avReady() {
   return !!cls("AVQueuePlayer");
 }
 
-function homeView() {
-  const wins = views("SBHomeScreenWindow");
-  if (!wins || !wins.length) return null;
-  const win = wins[0];
-  const vc = win.rootViewController();
-  if (vc) {
-    const v = vc.view();
-    if (v) return v;
-  }
+function viewFor(win) {
+  if (!win) return null;
+  try {
+    const vc = win.rootViewController();
+    if (vc) { const v = vc.view(); if (v) return v; }
+  } catch (e) {}
   return win;
 }
 
-function removeLayerOnly() {
-  if (layer) { try { layer.removeFromSuperlayer(); } catch (e) {} }
-  layer = null; hostLayer = null; hostView = null;
+function homeWindow() {
+  const wins = views("SBHomeScreenWindow");
+  return wins && wins.length ? wins[0] : null;
 }
 
-function stopVideo() {
-  if (player) { try { player.pause(); } catch (e) {} }
-  if (looper) { try { looper.disableLooping(); } catch (e) {} }
-  removeLayerOnly();
-  player = null; looper = null; item = null; boundPlayer = null;
+function lockWindow() {
+  let wins = views("SBCoverSheetWindow");
+  if (!wins || !wins.length) wins = views("CSCoverSheetWindow");
+  return wins && wins.length ? wins[0] : null;
 }
 
-function bindNotifications(player, win) {
-  try {
-    if (boundPlayer) return;
-    const nc = cls("NSNotificationCenter").defaultCenter();
-    nc.call("addObserver:selector:name:object:", player, "pause", "UIWindowDidResignKeyNotification", win);
-    nc.call("addObserver:selector:name:object:", player, "pause", "UIWindowDidBecomeHiddenNotification", win);
-    nc.call("addObserver:selector:name:object:", player, "play", "UIWindowDidBecomeKeyNotification", win);
-    nc.call("addObserver:selector:name:object:", player, "play", "UIWindowDidBecomeVisibleNotification", win);
-    nc.call("addObserver:selector:name:object:", player, "pause", "SBCoverSheetWillPresentNotification", null);
-    nc.call("addObserver:selector:name:object:", player, "play", "SBCoverSheetDidDismissNotification", null);
-    boundPlayer = player;
-  } catch (e) { log("notification bind failed: " + e); }
+function winShown(win) {
+  if (!win) return false;
+  try { if (win.call("isHidden")) return false; } catch (e) {}
+  try { if (Number(win.call("alpha")) <= 0.01) return false; } catch (e) {}
+  return true;
 }
 
-function setup() {
-  if (!enabled) { stopVideo(); currentFile = null; loadedPath = null; return; }
-  const file = String(pref("file") || "").trim();
-  if (!file) { stopVideo(); currentFile = null; loadedPath = null; return; }
-  stopVideo();
-  currentFile = file; loadedPath = null;
+function newSlot(name) {
+  return { name: name, player: null, looper: null, item: null, layer: null,
+           hostView: null, window: null, file: null, volume: 0,
+           disableWhenNotViewing: true, playing: false, lastSize: "" };
+}
+const homeSlot = newSlot("home");
+const lockSlot = newSlot("lock");
+
+function clearSlot(s) {
+  if (s.player) {
+    try { s.player.pause(); } catch (e) {}
+    try { s.player.setRate_(0); } catch (e) {}
+  }
+  if (s.looper) { try { s.looper.disableLooping(); } catch (e) {} }
+  if (s.layer) { try { s.layer.removeFromSuperlayer(); } catch (e) {} }
+  s.player = null; s.looper = null; s.item = null; s.layer = null;
+  s.hostView = null; s.window = null; s.file = null;
+  s.playing = false; s.lastSize = "";
+}
+
+function clearAll() { clearSlot(homeSlot); clearSlot(lockSlot); }
+
+function setSlotVolume(s, volume) {
+  const vol = Math.max(0, Math.min(100, Number(volume) || 0)) / 100;
+  s.volume = vol;
+  if (!s.player) return;
+  try { s.player.setVolume_(vol); s.player.setMuted_(vol <= 0); } catch (e) {}
+}
+
+function buildSlot(s, view, win, file, volume, disableWhenNotViewing) {
+  clearSlot(s);
+  if (!enabled || !view || !win || !file) return;
   if (!avReady()) { log("AVFoundation is not available in SpringBoard"); return; }
-  const path = importVideo(file);
-  if (!path) { log("could not import video: " + file + " (put it in On My iPhone > jinsb)"); return; }
-  loadedPath = path;
-  const view = homeView();
-  if (!view) { log("Home Screen view was not found"); return; }
+  const path = importVideo(file, s.name);
+  if (!path) { log(s.name + ": could not import video " + file + " (put it in On My iPhone > jinsb)"); return; }
+  const url = fileURL(path);
+  if (!url) { log(s.name + ": could not create file URL " + path); return; }
   try {
-    const url = fileURL(path);
-    if (!url) { log("could not create file URL: " + path); return; }
-    item = cls("AVPlayerItem").playerItemWithURL_(url);
-    player = cls("AVQueuePlayer").alloc().init();
-    player.setMuted_(true);
+    const item = cls("AVPlayerItem").playerItemWithURL_(url);
+    const player = cls("AVQueuePlayer").alloc().init();
     player.setPreventsDisplaySleepDuringVideoPlayback_(false);
     player.setAudiovisualBackgroundPlaybackPolicy_(2);
     try { player.setAutomaticallyWaitsToMinimizeStalling_(false); } catch (e) {}
-    looper = cls("AVPlayerLooper").playerLooperWithPlayer_templateItem_(player, item);
-    layer = cls("AVPlayerLayer").alloc().init();
-    layer.setName_(LAYER_NAME);
+    try { player.setAllowsExternalPlayback_(false); } catch (e) {}
+    const looper = cls("AVPlayerLooper").playerLooperWithPlayer_templateItem_(player, item);
+    const layer = cls("AVPlayerLayer").alloc().init();
+    layer.setName_("Drift" + (s.name === "lock" ? "Lock" : "Home") + "VideoLayer");
     layer.setPlayer_(player);
     layer.setVideoGravity_("AVLayerVideoGravityResizeAspectFill");
     const bounds = view.bounds();
     layer.setFrame_(bounds);
     const l = view.layer();
     l.call("insertSublayer:atIndex:", layer, 0);
-    hostView = view; hostLayer = l;
-    const win = views("SBHomeScreenWindow")[0] || null;
-    bindNotifications(player, win);
-    if (!pref("paused")) player.play(); else player.pause();
-    log("video wallpaper playing: " + path);
+    s.player = player; s.looper = looper; s.item = item; s.layer = layer;
+    s.hostView = view; s.window = win; s.file = file;
+    s.disableWhenNotViewing = !!disableWhenNotViewing;
+    s.lastSize = Math.round(Number(bounds[2]) || 0) + "x" + Math.round(Number(bounds[3]) || 0);
+    setSlotVolume(s, volume);
+    log(s.name + " video ready: " + path + " volume=" + Math.round(s.volume * 100));
   } catch (e) {
-    log("video setup failed: " + e);
-    stopVideo();
+    log(s.name + " video setup failed: " + e);
+    clearSlot(s);
   }
 }
 
-setup();
+function syncPlayback() {
+  if (!enabled) { clearAll(); return; }
+  const lockW = lockWindow();
+  const lockVisible = winShown(lockW);
+  const homeW = homeWindow();
+  const homeVisible = winShown(homeW) && !lockVisible;
+  const lockOn = !!pref("lockOn");
+  const lockFile = String(pref("lockFile") || "").trim();
+  const lockVol = Number(pref("lockVolume") || 0);
+  const lockDisable = !!pref("lockDisableView");
+  const homeOn = !!pref("homeOn");
+  const homeFile = String(pref("homeFile") || "").trim();
+  const homeVol = Number(pref("homeVolume") || 0);
+  const homeDisable = !!pref("homeDisableView");
+
+  // Build home slot once.
+  if (homeOn && homeFile && homeW) {
+    if (!homeSlot.player || homeSlot.file !== homeFile) buildSlot(homeSlot, viewFor(homeW), homeW, homeFile, homeVol, homeDisable);
+    else { homeSlot.window = homeW; homeSlot.disableWhenNotViewing = homeDisable; setSlotVolume(homeSlot, homeVol); }
+  } else if (!homeOn || !homeFile) clearSlot(homeSlot);
+
+  // Build lock slot when its window is available.
+  if (lockOn && lockFile && lockW) {
+    if (!lockSlot.player || lockSlot.file !== lockFile) buildSlot(lockSlot, viewFor(lockW), lockW, lockFile, lockVol, lockDisable);
+    else { lockSlot.window = lockW; lockSlot.disableWhenNotViewing = lockDisable; setSlotVolume(lockSlot, lockVol); }
+  } else if (!lockOn || !lockFile) clearSlot(lockSlot);
+
+  // Pause/play without touching the layer; only call when the state changes.
+  const homeWant = homeVisible || !homeSlot.disableWhenNotViewing;
+  const lockWant = lockVisible || !lockSlot.disableWhenNotViewing;
+  if (homeSlot.player && homeWant !== homeSlot.playing) {
+    if (homeWant) homeSlot.player.play(); else homeSlot.player.pause();
+    homeSlot.playing = homeWant;
+  }
+  if (lockSlot.player && lockWant !== lockSlot.playing) {
+    if (lockWant) lockSlot.player.play(); else lockSlot.player.pause();
+    lockSlot.playing = lockWant;
+  }
 }
 
-setup();
-onPrefs(() => { const fileChanged = String(pref("file") || "").trim() !== currentFile;
-  if (pref("paused")) { if (player) player.pause(); }
-  else if (fileChanged || !layer) setup();
-  else if (player) player.play();
-});
-onSwitch(on => { enabled = !!on; if (enabled) setup(); else stopVideo(); });
+clearAll();
+syncPlayback();
+every(0.5, syncPlayback);
+onPrefs(() => syncPlayback());
+onSwitch(on => { enabled = !!on; if (enabled) syncPlayback(); else clearAll(); });

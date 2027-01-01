@@ -296,7 +296,7 @@ static void js_hook(void *vctx, const char *types, int token, uint8_t *frame, ui
 // ---------------- video wallpaper helper ----------------
 // Copies a video from this app's Documents (Files app: On My iPhone > jinsb) into a
 // SpringBoard-readable cache path, in chunks small enough for the bridge.
-static NSString *script_import_video(NSString *name) {
+static NSString *script_import_video(NSString *name, NSString *slot) {
     if (!name.length || !g_rl_ready) return nil;
     NSString *clean = name.lastPathComponent;
     NSString *ext = clean.pathExtension.lowercaseString;
@@ -305,7 +305,8 @@ static NSString *script_import_video(NSString *name) {
     NSData *data = [NSData dataWithContentsOfFile:[docs stringByAppendingPathComponent:clean]];
     if (!data.length) return nil;
     NSString *dir = @"/var/mobile/Library/Caches/Drift";
-    NSString *dest = [dir stringByAppendingPathComponent:[@"wallpaper." stringByAppendingString:ext]];
+    NSString *tag = [slot isEqualToString:@"lock"] ? @"lock" : @"home";
+    NSString *dest = [dir stringByAppendingPathComponent:[tag stringByAppendingString:[@"." stringByAppendingString:ext]]];
     uint64_t fmClass = rl_class("NSFileManager");
     if (!fmClass) return nil;
     uint64_t fm = rl_m_retained(fmClass, "defaultManager", 0);
@@ -362,7 +363,7 @@ static NSString *const kPrelude = @""
 "function onSwitch(fn) { __onSwitch(fn); }"
 "function whenGone(obj, sel, arg) { __gone(obj, String(sel), arg || 0); }"
 "function log(...a) { __log(a.map(x => typeof x === 'string' ? x : (x && x.__h ? String(x) : JSON.stringify(x))).join(' ')); }"
-"function importVideo(name) { return __importVideo(String(name)); }"
+"function importVideo(name, slot) { return __importVideo(String(name), String(slot || \"home\")); }"
 "function fileURL(path) { return __fileURL(String(path)); }";
 
 static void run_guarded(ScriptTweak *tw, NSString *what, void (^block)(void)) {
@@ -432,7 +433,7 @@ static ScriptTweak *make_tweak(NSString *identifier) {
     c[@"__views"] = ^JSValue *(NSString *name) { JSContext *cc = [JSContext currentContext]; JSValue *a = [JSValue valueWithNewArrayInContext:cc]; NSUInteger i = 0;
         for (id v in rl_find_views(name.UTF8String)) a[i++] = obj_to_js(v, cc); return a; };
     c[@"__pref"] = ^JSValue *(NSString *key) { return obj_to_js(prefs_get(identifier, key), [JSContext currentContext]); };
-    c[@"__importVideo"] = ^NSString *(NSString *name) { return script_import_video(name); };
+    c[@"__importVideo"] = ^NSString *(NSString *name, NSString *slot) { return script_import_video(name, slot); };
     c[@"__fileURL"] = ^JSValue *(NSString *path) {
         JSContext *cc = [JSContext currentContext];
         if (!g_rl_ready || !path.length) return [JSValue valueWithNullInContext:cc];

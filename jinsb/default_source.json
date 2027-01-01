@@ -129,31 +129,73 @@
   },
   {
    "id": "com.systemless10.videowallpaper",
-   "name": "Video Wallpaper",
-   "version": "1.0",
+   "name": "Drift",
+   "version": "2.0",
    "author": "systemless10",
-   "description": "Plays a looping video behind the Home Screen icons (Home Screen only). Put an .mp4 or .mov file in On My iPhone > jinsb and enter its file name.",
-   "section": "Home Screen",
+   "description": "Video wallpaper for iOS 27+, configure homescreen and lockscreen wallpapers.",
+   "section": "Wallpaper",
    "prefs": [
     {
-     "key": "file",
-     "title": "Video file in jinsb folder",
+     "key": "lockOn",
+     "title": "Lockscreen Vid On",
+     "kind": "switch",
+     "default": true
+    },
+    {
+     "key": "lockFile",
+     "title": "Lockscreen Vid itself",
+     "kind": "text",
+     "default": "lockwallpaper.mp4"
+    },
+    {
+     "key": "lockVolume",
+     "title": "Lockscreen Vid Volume",
+     "kind": "slider",
+     "default": 0,
+     "min": 0,
+     "max": 100,
+     "step": 1
+    },
+    {
+     "key": "lockDisableView",
+     "title": "Lockscreen Vid disable when not viewing",
+     "kind": "switch",
+     "default": true
+    },
+    {
+     "key": "homeOn",
+     "title": "Homescreen Vid On",
+     "kind": "switch",
+     "default": true
+    },
+    {
+     "key": "homeFile",
+     "title": "Homescreen Vid itself",
      "kind": "text",
      "default": "wallpaper.mp4"
     },
     {
-     "key": "paused",
-     "title": "Pause video",
+     "key": "homeVolume",
+     "title": "Homescreen Vid Volume",
+     "kind": "slider",
+     "default": 0,
+     "min": 0,
+     "max": 100,
+     "step": 1
+    },
+    {
+     "key": "homeDisableView",
+     "title": "Homescreen Vid disable when not viewing",
      "kind": "switch",
-     "default": false
+     "default": true
     },
     {
      "key": "note",
-     "title": "Put your video in the Files app under On My iPhone > jinsb, then enter its name here (for example wallpaper.mp4). It is copied to SpringBoard's cache and looped with AVPlayerLooper on the Home Screen only.",
+     "title": "Put your .mp4/.mov files in the Files app under On My iPhone > jinsb and enter their names above. Homescreen Vid plays behind the Home Screen icons; Lockscreen Vid plays behind the Lock Screen. Volume is 0–100; disable when not viewing pauses the video while that screen is hidden.",
      "kind": "note"
     }
    ],
-   "script": "// VideoWallpaper - simple Home Screen-only looping video wallpaper for jinsb.\n// The video is copied from jinsb's Documents folder to a SpringBoard-readable\n// cache path by importVideo(), then AVQueuePlayer + AVPlayerLooper + AVPlayerLayer\n// are created inside SpringBoard. No app/Lock Screen video, no UI, no extra hooks.\n\nconst TWEAK = \"VideoWallpaper\";\nconst LAYER_NAME = \"DriftVideoWallpaper\";\nconst REMOTE_DIR = \"/var/mobile/Library/Caches/Drift/\";\nlet layer = null, player = null, looper = null, item = null;\nlet hostView = null, hostLayer = null, boundPlayer = null;\nlet currentFile = null, loadedPath = null;\nlet enabled = true;\n\nfunction avReady() {\n  if (cls(\"AVQueuePlayer\")) return true;\n  const bundle = cls(\"NSBundle\").bundleWithPath_(\"/System/Library/Frameworks/AVFoundation.framework\");\n  if (!bundle) return false;\n  try { bundle.load(); } catch (e) { log(\"AVFoundation load failed: \" + e); return false; }\n  return !!cls(\"AVQueuePlayer\");\n}\n\nfunction homeView() {\n  const wins = views(\"SBHomeScreenWindow\");\n  if (!wins || !wins.length) return null;\n  const win = wins[0];\n  const vc = win.rootViewController();\n  if (vc) {\n    const v = vc.view();\n    if (v) return v;\n  }\n  return win;\n}\n\nfunction removeLayerOnly() {\n  if (layer) { try { layer.removeFromSuperlayer(); } catch (e) {} }\n  layer = null; hostLayer = null; hostView = null;\n}\n\nfunction stopVideo() {\n  if (player) { try { player.pause(); } catch (e) {} }\n  if (looper) { try { looper.disableLooping(); } catch (e) {} }\n  removeLayerOnly();\n  player = null; looper = null; item = null; boundPlayer = null;\n}\n\nfunction bindNotifications(player, win) {\n  try {\n    if (boundPlayer) return;\n    const nc = cls(\"NSNotificationCenter\").defaultCenter();\n    nc.call(\"addObserver:selector:name:object:\", player, \"pause\", \"UIWindowDidResignKeyNotification\", win);\n    nc.call(\"addObserver:selector:name:object:\", player, \"pause\", \"UIWindowDidBecomeHiddenNotification\", win);\n    nc.call(\"addObserver:selector:name:object:\", player, \"play\", \"UIWindowDidBecomeKeyNotification\", win);\n    nc.call(\"addObserver:selector:name:object:\", player, \"play\", \"UIWindowDidBecomeVisibleNotification\", win);\n    nc.call(\"addObserver:selector:name:object:\", player, \"pause\", \"SBCoverSheetWillPresentNotification\", null);\n    nc.call(\"addObserver:selector:name:object:\", player, \"play\", \"SBCoverSheetDidDismissNotification\", null);\n    boundPlayer = player;\n  } catch (e) { log(\"notification bind failed: \" + e); }\n}\n\nfunction setup() {\n  if (!enabled) { stopVideo(); currentFile = null; loadedPath = null; return; }\n  const file = String(pref(\"file\") || \"\").trim();\n  if (!file) { stopVideo(); currentFile = null; loadedPath = null; return; }\n  stopVideo();\n  currentFile = file; loadedPath = null;\n  if (!avReady()) { log(\"AVFoundation is not available in SpringBoard\"); return; }\n  const path = importVideo(file);\n  if (!path) { log(\"could not import video: \" + file + \" (put it in On My iPhone > jinsb)\"); return; }\n  loadedPath = path;\n  const view = homeView();\n  if (!view) { log(\"Home Screen view was not found\"); return; }\n  try {\n    const url = fileURL(path);\n    if (!url) { log(\"could not create file URL: \" + path); return; }\n    item = cls(\"AVPlayerItem\").playerItemWithURL_(url);\n    player = cls(\"AVQueuePlayer\").alloc().init();\n    player.setMuted_(true);\n    player.setPreventsDisplaySleepDuringVideoPlayback_(false);\n    player.setAudiovisualBackgroundPlaybackPolicy_(2);\n    try { player.setAutomaticallyWaitsToMinimizeStalling_(false); } catch (e) {}\n    looper = cls(\"AVPlayerLooper\").playerLooperWithPlayer_templateItem_(player, item);\n    layer = cls(\"AVPlayerLayer\").alloc().init();\n    layer.setName_(LAYER_NAME);\n    layer.setPlayer_(player);\n    layer.setVideoGravity_(\"AVLayerVideoGravityResizeAspectFill\");\n    const bounds = view.bounds();\n    layer.setFrame_(bounds);\n    const l = view.layer();\n    l.call(\"insertSublayer:atIndex:\", layer, 0);\n    hostView = view; hostLayer = l;\n    const win = views(\"SBHomeScreenWindow\")[0] || null;\n    bindNotifications(player, win);\n    if (!pref(\"paused\")) player.play(); else player.pause();\n    log(\"video wallpaper playing: \" + path);\n  } catch (e) {\n    log(\"video setup failed: \" + e);\n    stopVideo();\n  }\n}\n\nsetup();\n}\n\nsetup();\nonPrefs(() => { const fileChanged = String(pref(\"file\") || \"\").trim() !== currentFile;\n  if (pref(\"paused\")) { if (player) player.pause(); }\n  else if (fileChanged || !layer) setup();\n  else if (player) player.play();\n});\nonSwitch(on => { enabled = !!on; if (enabled) setup(); else stopVideo(); });\n"
+   "script": "// Drift - Home Screen and Lock Screen video wallpapers for jinsb.\n// One AVQueuePlayer + AVPlayerLooper + AVPlayerLayer per slot, inserted once.\n// Settings: on/off, video file, volume and pause-when-not-viewing for each slot.\n\nconst TWEAK = \"Drift\";\nlet enabled = true;\n\nfunction avReady() {\n  if (cls(\"AVQueuePlayer\")) return true;\n  const bundle = cls(\"NSBundle\").bundleWithPath_(\"/System/Library/Frameworks/AVFoundation.framework\");\n  if (!bundle) return false;\n  try { bundle.load(); } catch (e) { log(\"AVFoundation load failed: \" + e); return false; }\n  return !!cls(\"AVQueuePlayer\");\n}\n\nfunction viewFor(win) {\n  if (!win) return null;\n  try {\n    const vc = win.rootViewController();\n    if (vc) { const v = vc.view(); if (v) return v; }\n  } catch (e) {}\n  return win;\n}\n\nfunction homeWindow() {\n  const wins = views(\"SBHomeScreenWindow\");\n  return wins && wins.length ? wins[0] : null;\n}\n\nfunction lockWindow() {\n  let wins = views(\"SBCoverSheetWindow\");\n  if (!wins || !wins.length) wins = views(\"CSCoverSheetWindow\");\n  return wins && wins.length ? wins[0] : null;\n}\n\nfunction winShown(win) {\n  if (!win) return false;\n  try { if (win.call(\"isHidden\")) return false; } catch (e) {}\n  try { if (Number(win.call(\"alpha\")) <= 0.01) return false; } catch (e) {}\n  return true;\n}\n\nfunction newSlot(name) {\n  return { name: name, player: null, looper: null, item: null, layer: null,\n           hostView: null, window: null, file: null, volume: 0,\n           disableWhenNotViewing: true, playing: false, lastSize: \"\" };\n}\nconst homeSlot = newSlot(\"home\");\nconst lockSlot = newSlot(\"lock\");\n\nfunction clearSlot(s) {\n  if (s.player) {\n    try { s.player.pause(); } catch (e) {}\n    try { s.player.setRate_(0); } catch (e) {}\n  }\n  if (s.looper) { try { s.looper.disableLooping(); } catch (e) {} }\n  if (s.layer) { try { s.layer.removeFromSuperlayer(); } catch (e) {} }\n  s.player = null; s.looper = null; s.item = null; s.layer = null;\n  s.hostView = null; s.window = null; s.file = null;\n  s.playing = false; s.lastSize = \"\";\n}\n\nfunction clearAll() { clearSlot(homeSlot); clearSlot(lockSlot); }\n\nfunction setSlotVolume(s, volume) {\n  const vol = Math.max(0, Math.min(100, Number(volume) || 0)) / 100;\n  s.volume = vol;\n  if (!s.player) return;\n  try { s.player.setVolume_(vol); s.player.setMuted_(vol <= 0); } catch (e) {}\n}\n\nfunction buildSlot(s, view, win, file, volume, disableWhenNotViewing) {\n  clearSlot(s);\n  if (!enabled || !view || !win || !file) return;\n  if (!avReady()) { log(\"AVFoundation is not available in SpringBoard\"); return; }\n  const path = importVideo(file, s.name);\n  if (!path) { log(s.name + \": could not import video \" + file + \" (put it in On My iPhone > jinsb)\"); return; }\n  const url = fileURL(path);\n  if (!url) { log(s.name + \": could not create file URL \" + path); return; }\n  try {\n    const item = cls(\"AVPlayerItem\").playerItemWithURL_(url);\n    const player = cls(\"AVQueuePlayer\").alloc().init();\n    player.setPreventsDisplaySleepDuringVideoPlayback_(false);\n    player.setAudiovisualBackgroundPlaybackPolicy_(2);\n    try { player.setAutomaticallyWaitsToMinimizeStalling_(false); } catch (e) {}\n    try { player.setAllowsExternalPlayback_(false); } catch (e) {}\n    const looper = cls(\"AVPlayerLooper\").playerLooperWithPlayer_templateItem_(player, item);\n    const layer = cls(\"AVPlayerLayer\").alloc().init();\n    layer.setName_(\"Drift\" + (s.name === \"lock\" ? \"Lock\" : \"Home\") + \"VideoLayer\");\n    layer.setPlayer_(player);\n    layer.setVideoGravity_(\"AVLayerVideoGravityResizeAspectFill\");\n    const bounds = view.bounds();\n    layer.setFrame_(bounds);\n    const l = view.layer();\n    l.call(\"insertSublayer:atIndex:\", layer, 0);\n    s.player = player; s.looper = looper; s.item = item; s.layer = layer;\n    s.hostView = view; s.window = win; s.file = file;\n    s.disableWhenNotViewing = !!disableWhenNotViewing;\n    s.lastSize = Math.round(Number(bounds[2]) || 0) + \"x\" + Math.round(Number(bounds[3]) || 0);\n    setSlotVolume(s, volume);\n    log(s.name + \" video ready: \" + path + \" volume=\" + Math.round(s.volume * 100));\n  } catch (e) {\n    log(s.name + \" video setup failed: \" + e);\n    clearSlot(s);\n  }\n}\n\nfunction syncPlayback() {\n  if (!enabled) { clearAll(); return; }\n  const lockW = lockWindow();\n  const lockVisible = winShown(lockW);\n  const homeW = homeWindow();\n  const homeVisible = winShown(homeW) && !lockVisible;\n  const lockOn = !!pref(\"lockOn\");\n  const lockFile = String(pref(\"lockFile\") || \"\").trim();\n  const lockVol = Number(pref(\"lockVolume\") || 0);\n  const lockDisable = !!pref(\"lockDisableView\");\n  const homeOn = !!pref(\"homeOn\");\n  const homeFile = String(pref(\"homeFile\") || \"\").trim();\n  const homeVol = Number(pref(\"homeVolume\") || 0);\n  const homeDisable = !!pref(\"homeDisableView\");\n\n  // Build home slot once.\n  if (homeOn && homeFile && homeW) {\n    if (!homeSlot.player || homeSlot.file !== homeFile) buildSlot(homeSlot, viewFor(homeW), homeW, homeFile, homeVol, homeDisable);\n    else { homeSlot.window = homeW; homeSlot.disableWhenNotViewing = homeDisable; setSlotVolume(homeSlot, homeVol); }\n  } else if (!homeOn || !homeFile) clearSlot(homeSlot);\n\n  // Build lock slot when its window is available.\n  if (lockOn && lockFile && lockW) {\n    if (!lockSlot.player || lockSlot.file !== lockFile) buildSlot(lockSlot, viewFor(lockW), lockW, lockFile, lockVol, lockDisable);\n    else { lockSlot.window = lockW; lockSlot.disableWhenNotViewing = lockDisable; setSlotVolume(lockSlot, lockVol); }\n  } else if (!lockOn || !lockFile) clearSlot(lockSlot);\n\n  // Pause/play without touching the layer; only call when the state changes.\n  const homeWant = homeVisible || !homeSlot.disableWhenNotViewing;\n  const lockWant = lockVisible || !lockSlot.disableWhenNotViewing;\n  if (homeSlot.player && homeWant !== homeSlot.playing) {\n    if (homeWant) homeSlot.player.play(); else homeSlot.player.pause();\n    homeSlot.playing = homeWant;\n  }\n  if (lockSlot.player && lockWant !== lockSlot.playing) {\n    if (lockWant) lockSlot.player.play(); else lockSlot.player.pause();\n    lockSlot.playing = lockWant;\n  }\n}\n\nclearAll();\nsyncPlayback();\nevery(0.5, syncPlayback);\nonPrefs(() => syncPlayback());\nonSwitch(on => { enabled = !!on; if (enabled) syncPlayback(); else clearAll(); });\n"
   },
   {
    "id": "com.34306.xlite",
