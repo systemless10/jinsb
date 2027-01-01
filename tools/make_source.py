@@ -19,7 +19,7 @@ a = ap.parse_args()
 if bool(a.out) == bool(a.inline): die('give -o <folder> or --inline <file>')
 src = load(os.path.join(a.folder, 'source.json'))
 if not isinstance(src.get('name'), str): die('source.json needs "name"')
-KINDS = {'switch', 'slider', 'text', 'choice', 'note'}
+KINDS = {'switch', 'slider', 'text', 'choice', 'note', 'video'}
 packages = []
 tweaks = os.path.join(a.folder, 'tweaks')
 for name in sorted(os.listdir(tweaks)) if os.path.isdir(tweaks) else []:

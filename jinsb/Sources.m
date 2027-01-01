@@ -207,7 +207,7 @@ void sources_icon(NSDictionary *item, void (^done)(UIImage *)) {
 // ---------------- settings ----------------
 NSArray<NSDictionary *> *sources_prefs_schema(NSString *identifier) {
     NSArray *rows = sources_installed_package(identifier)[@"prefs"]; if (![rows isKindOfClass:NSArray.class] || !rows.count) return nil;
-    NSDictionary *kinds = @{ @"switch": @(PrefSwitch), @"slider": @(PrefSlider), @"text": @(PrefText), @"choice": @(PrefChoice), @"note": @(PrefNote) };
+    NSDictionary *kinds = @{ @"switch": @(PrefSwitch), @"slider": @(PrefSlider), @"text": @(PrefText), @"choice": @(PrefChoice), @"note": @(PrefNote), @"video": @(PrefVideo) };
     NSMutableArray *out = [NSMutableArray array];
     for (NSDictionary *r in rows) {
         if (![r isKindOfClass:NSDictionary.class]) continue;
@@ -220,7 +220,7 @@ NSArray<NSDictionary *> *sources_prefs_schema(NSString *identifier) {
             case PrefSlider: { double lo = [r[@"min"] respondsToSelector:@selector(doubleValue)] ? [r[@"min"] doubleValue] : 0, hi = [r[@"max"] respondsToSelector:@selector(doubleValue)] ? [r[@"max"] doubleValue] : 1;
                 if (hi <= lo) continue; double step = [r[@"step"] respondsToSelector:@selector(doubleValue)] ? [r[@"step"] doubleValue] : 0; if (step <= 0) step = (hi - lo) / 100;
                 double d = [def respondsToSelector:@selector(doubleValue)] ? [def doubleValue] : lo; m[@"min"] = @(lo); m[@"max"] = @(hi); m[@"step"] = @(step); m[@"default"] = @(MIN(hi, MAX(lo, d))); break; }
-            case PrefText: m[@"default"] = text(def) ?: @""; break;
+            case PrefText: case PrefVideo: m[@"default"] = text(def) ?: @""; break;
             case PrefChoice: { NSMutableArray *options = [NSMutableArray array]; if ([r[@"options"] isKindOfClass:NSArray.class]) for (id o in r[@"options"]) if (text(o)) [options addObject:text(o)];
                 if (!options.count) continue; m[@"options"] = options; m[@"default"] = text(def) && [options containsObject:text(def)] ? text(def) : options[0]; break; }
             case PrefNote: m[@"default"] = @""; break;

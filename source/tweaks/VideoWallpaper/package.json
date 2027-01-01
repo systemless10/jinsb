@@ -1,19 +1,69 @@
 {
   "id": "com.systemless10.videowallpaper",
   "name": "Drift",
-  "version": "2.0",
+  "version": "2.1",
   "author": "systemless10",
   "section": "Wallpaper",
   "description": "Video wallpaper for iOS 27+, configure homescreen and lockscreen wallpapers.",
   "prefs": [
-    { "key": "lockOn", "title": "Lockscreen Vid On", "kind": "switch", "default": true },
-    { "key": "lockFile", "title": "Lockscreen Vid itself", "kind": "text", "default": "lockwallpaper.mp4" },
-    { "key": "lockVolume", "title": "Lockscreen Vid Volume", "kind": "slider", "default": 0, "min": 0, "max": 100, "step": 1 },
-    { "key": "lockDisableView", "title": "Lockscreen Vid disable when not viewing", "kind": "switch", "default": true },
-    { "key": "homeOn", "title": "Homescreen Vid On", "kind": "switch", "default": true },
-    { "key": "homeFile", "title": "Homescreen Vid itself", "kind": "text", "default": "wallpaper.mp4" },
-    { "key": "homeVolume", "title": "Homescreen Vid Volume", "kind": "slider", "default": 0, "min": 0, "max": 100, "step": 1 },
-    { "key": "homeDisableView", "title": "Homescreen Vid disable when not viewing", "kind": "switch", "default": true },
-    { "key": "note", "title": "Put your .mp4/.mov files in the Files app under On My iPhone > jinsb and enter their names above. Homescreen Vid plays behind the Home Screen icons; Lockscreen Vid plays behind the Lock Screen. Volume is 0–100; disable when not viewing pauses the video while that screen is hidden.", "kind": "note" }
+    {
+      "key": "lockOn",
+      "title": "Lockscreen Vid On",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "lockFile",
+      "title": "Lockscreen Vid itself",
+      "kind": "video",
+      "default": ""
+    },
+    {
+      "key": "lockVolume",
+      "title": "Lockscreen Vid Volume",
+      "kind": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    {
+      "key": "lockDisableView",
+      "title": "Lockscreen Vid disable when not viewing",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "homeOn",
+      "title": "Homescreen Vid On",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "homeFile",
+      "title": "Homescreen Vid itself",
+      "kind": "video",
+      "default": ""
+    },
+    {
+      "key": "homeVolume",
+      "title": "Homescreen Vid Volume",
+      "kind": "slider",
+      "default": 0,
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    {
+      "key": "homeDisableView",
+      "title": "Homescreen Vid disable when not viewing",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "note",
+      "title": "Put your .mp4/.mov files in the Files app under On My iPhone > jinsb (or pick Choose from Files inside each setting). Tap Lockscreen Vid itself or Homescreen Vid itself to choose the video. Volume is 0\u2013100; disable when not viewing pauses the video while that screen is hidden.",
+      "kind": "note"
+    }
   ]
 }

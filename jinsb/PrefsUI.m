@@ -7,11 +7,11 @@
 #import "AppInject.h"
 
 // ---------------- one tweak's settings ----------------
-@interface TweakPrefsViewController () <UITextFieldDelegate>
+@interface TweakPrefsViewController () <UITextFieldDelegate, UIDocumentPickerDelegate>
 @property (nonatomic, copy) NSString *tweak;
 @end
 
-@implementation TweakPrefsViewController { NSArray<NSDictionary *> *_rows; }
+@implementation TweakPrefsViewController { NSArray<NSDictionary *> *_rows; NSString *_videoKey; }
 - (instancetype)initWithTweak:(NSString *)tweak {
     if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) { _tweak = [tweak copy]; _rows = prefs_schema(tweak) ?: @[]; self.title = tweak; }
     return self;
@@ -30,7 +30,7 @@
 static NSString *number_text(double v, double step) { return step >= 1 ? [NSString stringWithFormat:@"%.0f", v] : [NSString stringWithFormat:@"%.1f", v]; }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     NSDictionary *r = [self settings][ip.row]; NSString *key = r[@"key"]; PrefKind kind = [r[@"kind"] integerValue]; id value = prefs_get(_tweak, key);
-    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+    UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone; cell.textLabel.text = T(r[@"title"]); cell.textLabel.numberOfLines = 0;
     __weak typeof(self) me = self; NSString *tweak = _tweak;
     if (kind == PrefSwitch) {
@@ -61,6 +61,12 @@ static NSString *number_text(double v, double step) { return step >= 1 ? [NSStri
         field.returnKeyType = UIReturnKeyDone; field.clearButtonMode = UITextFieldViewModeWhileEditing; field.delegate = self; field.textColor = UIColor.secondaryLabelColor;
         [field addAction:[UIAction actionWithHandler:^(UIAction *a) { UITextField *f = a.sender; prefs_set(tweak, key, f.text.length ? f.text : nil); if (!f.text.length) f.text = [prefs_get(tweak, key) description]; }] forControlEvents:UIControlEventEditingDidEnd];
         cell.accessoryView = field;
+    } else if (kind == PrefVideo) {
+        NSString *shownName = [value isKindOfClass:NSString.class] && [value length] ? value : nil;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.detailTextLabel.text = shownName ?: T(@"None");
+        cell.detailTextLabel.textColor = shownName ? UIColor.secondaryLabelColor : UIColor.tertiaryLabelColor;
     } else if (kind == PrefChoice) {
         // a pop-up button: the options as a menu, the chosen one as its title
         NSMutableArray *items = [NSMutableArray array]; NSString *now = [value description];
@@ -75,6 +81,69 @@ static NSString *number_text(double v, double step) { return step >= 1 ? [NSStri
     return cell;
 }
 - (BOOL)textFieldShouldReturn:(UITextField *)field { [field resignFirstResponder]; return YES; }
+- (NSArray<NSString *> *)videoFiles {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSArray<NSString *> *all = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:docs error:nil] ?: @[];
+    NSMutableArray<NSString *> *out = [NSMutableArray array];
+    for (NSString *name in all) { NSString *ext = name.pathExtension.lowercaseString; if ([ext isEqualToString:@"mp4"] || [ext isEqualToString:@"mov"]) [out addObject:name]; }
+    [out sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+    return out;
+}
+- (void)chooseVideoForRow:(NSIndexPath *)ip {
+    NSDictionary *r = [self settings][ip.row]; NSString *key = r[@"key"]; NSString *tweak = _tweak;
+    NSArray<NSString *> *videos = [self videoFiles];
+    if (!videos.count) { _videoKey = key; [self openDocumentPicker]; return; }
+    __weak typeof(self) me = self;
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:T(@"Choose Video") message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSString *name in videos) {
+        [sheet addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+            prefs_set(tweak, key, name); [me.tableView reloadData];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:T(@"Choose from Files…") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        TweakPrefsViewController *strong = me; if (!strong) return; strong->_videoKey = key; [strong openDocumentPicker];
+    }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:T(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:ip];
+    sheet.popoverPresentationController.sourceView = cell ?: self.view;
+    sheet.popoverPresentationController.sourceRect = cell ? cell.bounds : CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+- (void)openDocumentPicker {
+    UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.movie"] inMode:UIDocumentPickerModeImport];
+    p.delegate = self; p.allowsMultipleSelection = NO;
+    [self presentViewController:p animated:YES completion:nil];
+}
+- (void)acceptVideoURL:(NSURL *)url {
+    if (!url || !_videoKey.length) return;
+    NSString *name = url.lastPathComponent;
+    NSString *ext = name.pathExtension.lowercaseString;
+    if (![ext isEqualToString:@"mp4"] && ![ext isEqualToString:@"mov"]) return;
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *destPath = [docs stringByAppendingPathComponent:name];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    if (![url.path isEqualToString:destPath]) {
+        NSString *base = name.stringByDeletingPathExtension;
+        for (int i = 2; [fm fileExistsAtPath:destPath]; i++) { name = [NSString stringWithFormat:@"%@-%d.%@", base, i, ext]; destPath = [docs stringByAppendingPathComponent:name]; }
+        NSError *err = nil;
+        if (![fm copyItemAtURL:url toURL:[NSURL fileURLWithPath:destPath] error:&err]) {
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:T(@"Could not import video") message:err.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:T(@"OK") style:UIAlertActionStyleCancel handler:nil]];
+            [self presentViewController:alert animated:YES completion:nil];
+            return;
+        }
+        if (![url.path hasPrefix:docs]) [fm removeItemAtURL:url error:nil];
+    }
+    prefs_set(_tweak, _videoKey, name);
+    [self.tableView reloadData];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { [self acceptVideoURL:urls.firstObject]; }
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentAtURL:(NSURL *)url { [self acceptVideoURL:url]; }
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:YES];
+    NSDictionary *r = [self settings][ip.row];
+    if ([r[@"kind"] integerValue] == PrefVideo) [self chooseVideoForRow:ip];
+}
 @end
 
 // ---------------- the list of tweaks ----------------
